@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Expense Tracker</title>
+    <style>
+        :root {
+            color-scheme: light dark;
+            font-family: Arial, Helvetica, sans-serif;
+        }
+
+        body {
+            margin: 0;
+            padding: 24px;
+            background: #0f172a;
+            color: #e2e8f0;
+        }
+
+        .container {
+            max-width: 920px;
+            margin: 0 auto;
+            background: #111827;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+        }
+
+        h1 {
+            margin-top: 0;
+        }
+
+        input, select, button {
+            border-radius: 8px;
+            border: 1px solid #334155;
+            padding: 10px 12px;
+            font-size: 14px;
+            background: #0b1220;
+            color: #e2e8f0;
+        }
+
+        input[type="date"]::-webkit-calendar-picker-indicator,
+        input[type="month"]::-webkit-calendar-picker-indicator {
+            filter: invert(1);
+            opacity: 1;
+            cursor: pointer;
+        }
+
+        button {
+            cursor: pointer;
+            background: #2563eb;
+            border-color: #2563eb;
+        }
+
+        button.secondary {
+            background: #334155;
+            border-color: #334155;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 12px;
+        }
+
+        th, td {
+            text-align: left;
+            padding: 10px;
+            border-bottom: 1px solid #1f2937;
+        }
+
+        tfoot td {
+            font-weight: 700;
+            border-top: 2px solid #334155;
+            border-bottom: none;
+        }
+
+        .form-row {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+            gap: 10px;
+            margin-bottom: 16px;
+        }
+
+        .filter-row {
+            display: grid;
+            grid-template-columns: minmax(180px, 2fr) repeat(4, minmax(120px, 1fr));
+            gap: 10px;
+            margin-bottom: 16px;
+        }
+
+        .filter-row button {
+            min-width: 96px;
+        }
+
+        @media (max-width: 1120px) {
+            .filter-row {
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+            }
+        }
+
+        .muted {
+            color: #94a3b8;
+            font-size: 14px;
+        }
+
+        @media (max-width: 840px) {
+            .form-row, .filter-row {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>Expense Tracker</h1>
+    <p class="muted">Create, search, and delete expenses from the browser.</p>
+
+    <div class="form-row">
+        <input id="description" placeholder="Description" />
+        <input id="amount" placeholder="Amount (e.g. 12.50)" type="number" min="0" step="0.01" />
+        <input id="date" type="date" />
+        <button id="addBtn">Add Expense</button>
+    </div>
+
+    <div class="filter-row">
+        <input id="search" placeholder="Search description..." />
+        <input id="filterDate" type="date" />
+        <input id="filterMonthYear" type="month" placeholder="Search by month" aria-label="Search by month" />
+        <select id="amountOperator">
+            <option value="">Amount filter</option>
+            <option value="gt">Greater than</option>
+            <option value="lt">Less than</option>
+        </select>
+        <input id="filterAmount" placeholder="Amount value" type="number" min="0" step="0.01" />
+        <button id="searchBtn" class="secondary">Search</button>
+        <button id="resetBtn" class="secondary">Reset</button>
+    </div>
+
+    <table>
+        <thead>
+        <tr>
+            <th>ID</th>
+            <th>Description</th>
+            <th>Amount</th>
+            <th>Date</th>
+            <th>Action</th>
+        </tr>
+        </thead>
+        <tbody id="expenseRows"></tbody>
+        <tfoot>
+        <tr>
+            <td colspan="2">Total Spent</td>
+            <td id="totalSpent">0.00</td>
+            <td colspan="2"></td>
+        </tr>
+        </tfoot>
+    </table>
+</div>
+
+<script>
+    const rows = document.getElementById("expenseRows");
+    const totalSpentCell = document.getElementById("totalSpent");
+    const descriptionInput = document.getElementById("description");
+    const amountInput = document.getElementById("amount");
+    const dateInput = document.getElementById("date");
+    const searchInput = document.getElementById("search");
+    const filterDateInput = document.getElementById("filterDate");
+    const filterMonthYearInput = document.getElementById("filterMonthYear");
+    const amountOperatorInput = document.getElementById("amountOperator");
+    const filterAmountInput = document.getElementById("filterAmount");
+
+    async function loadExpenses(filters = {}) {
+        const params = new URLSearchParams();
+        if (filters.query) {
+            params.set("query", filters.query);
+        }
+        if (filters.date) {
+            params.set("date", filters.date);
+        }
+        if (filters.year) {
+            params.set("year", filters.year);
+        }
+        if (filters.month) {
+            params.set("month", filters.month);
+        }
+        if (filters.minAmount) {
+            params.set("minAmount", filters.minAmount);
+        }
+        if (filters.maxAmount) {
+            params.set("maxAmount", filters.maxAmount);
+        }
+
+        const queryString = params.toString();
+        const url = queryString ? `/api/expenses?${queryString}` : "/api/expenses";
+        const response = await fetch(url);
+        if (!response.ok) {
+            alert("Failed to load expenses.");
+            return;
+        }
+
+        const expenses = await response.json();
+        rows.innerHTML = "";
+        let totalSpent = 0;
+
+        for (const expense of expenses) {
+            const amount = Number(expense.amount);
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+                <td>${expense.id}</td>
+                <td>${escapeHtml(expense.description)}</td>
+                <td>${amount.toFixed(2)}</td>
+                <td>${expense.date}</td>
+                <td><button class="secondary" data-id="${expense.id}">Delete</button></td>
+            `;
+            rows.appendChild(tr);
+            totalSpent += Number.isNaN(amount) ? 0 : amount;
+        }
+
+        totalSpentCell.textContent = totalSpent.toFixed(2);
+    }
+
+    async function addExpense() {
+        const amountValue = Number(amountInput.value);
+        const payload = {
+            description: descriptionInput.value.trim(),
+            amount: amountValue,
+            date: dateInput.value
+        };
+
+        if (!payload.description || Number.isNaN(amountValue) || !payload.date) {
+            alert("Please fill description, amount, and date.");
+            return;
+        }
+
+        const response = await fetch("/api/expenses", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+            alert("Failed to create expense.");
+            return;
+        }
+
+        descriptionInput.value = "";
+        amountInput.value = "";
+        dateInput.value = "";
+        await loadExpenses(getCurrentFilters());
+    }
+
+    async function deleteExpense(id) {
+        const response = await fetch(`/api/expenses/${id}`, { method: "DELETE" });
+        if (!response.ok && response.status !== 204) {
+            alert("Failed to delete expense.");
+            return;
+        }
+        await loadExpenses(getCurrentFilters());
+    }
+
+    function getCurrentFilters() {
+        const query = searchInput.value.trim();
+        const date = filterDateInput.value;
+        const monthYear = filterMonthYearInput.value;
+        const amountOperator = amountOperatorInput.value;
+        const amountValue = filterAmountInput.value.trim();
+        const filters = {};
+
+        if (query) {
+            filters.query = query;
+        }
+        if (date) {
+            filters.date = date;
+        }
+        if (monthYear) {
+            const parts = monthYear.split("-");
+            if (parts.length === 2) {
+                filters.year = parts[0];
+                filters.month = parts[1];
+            }
+        }
+        if (amountOperator && amountValue) {
+            if (amountOperator === "gt") {
+                filters.minAmount = amountValue;
+            } else if (amountOperator === "lt") {
+                filters.maxAmount = amountValue;
+            }
+        }
+        return filters;
+    }
+
+    function escapeHtml(value) {
+        return String(value)
+            .replaceAll("&", "&amp;")
+            .replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;")
+            .replaceAll("\"", "&quot;")
+            .replaceAll("'", "&#039;");
+    }
+
+    document.getElementById("addBtn").addEventListener("click", addExpense);
+    document.getElementById("searchBtn").addEventListener("click", () => loadExpenses(getCurrentFilters()));
+    document.getElementById("resetBtn").addEventListener("click", () => {
+        searchInput.value = "";
+        filterDateInput.value = "";
+        filterMonthYearInput.value = "";
+        amountOperatorInput.value = "";
+        filterAmountInput.value = "";
+        loadExpenses();
+    });
+
+    rows.addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-id]");
+        if (!button) return;
+        deleteExpense(button.dataset.id);
+    });
+
+    loadExpenses();
+</script>
+</body>
+</html>
